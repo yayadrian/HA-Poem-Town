@@ -1,0 +1,109 @@
+# Self-assessment against the Home Assistant integration quality scale:
+# https://contributors.home-assistant.io/core/quality-scale/
+# "docs" rules are covered by README.md in the repository root.
+rules:
+  # Bronze
+  action-setup:
+    status: exempt
+    comment: The integration does not register its own actions.
+  appropriate-polling:
+    status: exempt
+    comment: The API has nothing to poll.
+  brands: done
+  common-modules: done
+  config-flow-test-coverage: done
+  config-flow: done
+  dependency-transparency:
+    status: exempt
+    comment: The integration has no external dependencies.
+  docs-actions:
+    status: exempt
+    comment: The integration does not register its own actions.
+  docs-conditions:
+    status: exempt
+    comment: The integration does not provide conditions.
+  docs-high-level-description: done
+  docs-installation-instructions: done
+  docs-removal-instructions: done
+  docs-triggers:
+    status: exempt
+    comment: The integration does not provide triggers.
+  entity-event-setup:
+    status: exempt
+    comment: The entity does not subscribe to events.
+  entity-unique-id: done
+  has-entity-name: done
+  runtime-data: done
+  test-before-configure: done
+  test-before-setup:
+    status: exempt
+    comment: The only API endpoint posts a visible note, so setup can't check the credentials.
+  unique-config-entry: done
+
+  # Silver
+  action-exceptions: done
+  config-entry-unloading: done
+  docs-configuration-parameters:
+    status: exempt
+    comment: The integration has no options.
+  docs-installation-parameters: done
+  entity-unavailable:
+    status: exempt
+    comment: The API does not report whether the clock or the service is available.
+  integration-owner: done
+  log-when-unavailable:
+    status: exempt
+    comment: The API does not report whether the clock or the service is available.
+  parallel-updates: done
+  reauthentication-flow: done
+  test-coverage: done
+
+  # Gold
+  devices: done
+  diagnostics: done
+  discovery-update-info:
+    status: exempt
+    comment: The clock can't be discovered; it only connects to the Poem.town cloud.
+  discovery:
+    status: exempt
+    comment: The clock can't be discovered; it only connects to the Poem.town cloud.
+  docs-data-update: done
+  docs-examples: done
+  docs-known-limitations: done
+  docs-supported-devices: done
+  docs-supported-functions: done
+  docs-troubleshooting: done
+  docs-use-cases: done
+  dynamic-devices:
+    status: exempt
+    comment: Each config entry is exactly one clock.
+  entity-category:
+    status: exempt
+    comment: The notify entity is the primary function of the device.
+  entity-device-class:
+    status: exempt
+    comment: Notify entities have no device classes.
+  entity-disabled-by-default:
+    status: exempt
+    comment: The notify entity is the primary function of the device.
+  entity-translations:
+    status: exempt
+    comment: The only entity uses the name of the device.
+  exception-translations: done
+  icon-translations:
+    status: exempt
+    comment: The notify entity uses the default icon of its platform.
+  reconfiguration-flow: done
+  repair-issues:
+    status: exempt
+    comment: The only problem a user can fix is a rejected token, which starts the reauthentication flow.
+  stale-devices:
+    status: exempt
+    comment: Each config entry is exactly one clock, and is removed together with it.
+
+  # Platinum
+  async-dependency:
+    status: exempt
+    comment: The integration has no external dependencies.
+  inject-websession: done
+  strict-typing: done

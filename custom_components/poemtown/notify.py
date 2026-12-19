@@ -1,20 +1,26 @@
 """Notify platform for the Poem.town integration."""
 
-from __future__ import annotations
+from typing import override
 
-import logging
-
-from homeassistant.components.notify import NotifyEntity, NotifyEntityFeature
+from homeassistant.components.notify import NotifyEntity
+from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import PoemTownConfigEntry
-from .api import PoemTownAuthError, PoemTownError
-from .const import CONF_NAME, CONF_SCREEN_ID, DOMAIN, MAX_NOTE_LENGTH
+from .api import (
+    PoemTownAuthError,
+    PoemTownConnectionError,
+    PoemTownError,
+    PoemTownRateLimitError,
+    PoemTownValidationError,
+)
+from .const import CONF_SCREEN_ID, DEFAULT_NAME, DOMAIN, MAX_NOTE_LENGTH
 
-_LOGGER = logging.getLogger(__name__)
+# Post notes one at a time so they reach the clock in the order they were sent
+PARALLEL_UPDATES = 1
 
 
 async def async_setup_entry(
@@ -31,7 +37,6 @@ class PoemTownNotifyEntity(NotifyEntity):
 
     _attr_has_entity_name = True
     _attr_name = None
-    _attr_supported_features = NotifyEntityFeature(0)
 
     def __init__(self, entry: PoemTownConfigEntry) -> None:
         """Initialise the notify entity."""
@@ -41,25 +46,47 @@ class PoemTownNotifyEntity(NotifyEntity):
         self._attr_unique_id = screen_id
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, screen_id)},
-            name=entry.data[CONF_NAME],
+            # Entries created by version 0.1.0 store a user-supplied name
+            name=entry.data.get(CONF_NAME, DEFAULT_NAME),
             manufacturer="Poem.town",
         )
 
+    @override
     async def async_send_message(self, message: str, title: str | None = None) -> None:
         """Post a note to the clock's screen."""
-        body = message
-        if not body or not body.strip():
-            raise HomeAssistantError("Note must not be empty")
-        if len(body) > MAX_NOTE_LENGTH:
-            raise HomeAssistantError(
-                f"Note exceeds {MAX_NOTE_LENGTH} characters (got {len(body)})"
+        if not message.strip():
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="note_empty"
+            )
+        if len(message) > MAX_NOTE_LENGTH:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="note_too_long",
+                translation_placeholders={
+                    "length": str(len(message)),
+                    "max_length": str(MAX_NOTE_LENGTH),
+                },
             )
         try:
-            await self._client.async_post_note(body)
+            await self._client.async_post_note(message)
         except PoemTownAuthError as err:
             self._entry.async_start_reauth(self.hass)
             raise HomeAssistantError(
-                "Poem.town rejected the API token; reconfigure it in settings"
+                translation_domain=DOMAIN, translation_key="invalid_auth"
+            ) from err
+        except PoemTownRateLimitError as err:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="rate_limited"
+            ) from err
+        except PoemTownValidationError as err:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="note_rejected"
+            ) from err
+        except PoemTownConnectionError as err:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="cannot_connect"
             ) from err
         except PoemTownError as err:
-            raise HomeAssistantError(f"Failed to post note: {err}") from err
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="post_failed"
+            ) from err

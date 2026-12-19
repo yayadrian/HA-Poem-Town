@@ -1,10 +1,55 @@
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+# Let Home Assistant install its httpx alias before respx is imported
+addopts = "-p no:respx"
+pythonpath = ["."]
 testpaths = ["tests"]
 
+[tool.coverage.run]
+branch = true
+source = ["custom_components/poemtown"]
+
+[tool.coverage.report]
+fail_under = 100
+show_missing = true
+exclude_also = ["if TYPE_CHECKING:"]
+
+# Same strictness as .strict-typing integrations in Home Assistant Core
+[tool.mypy]
+python_version = "3.14"
+files = ["custom_components"]
+strict = true
+warn_unreachable = true
+enable_error_code = ["deprecated", "explicit-override", "ignore-without-code", "redundant-self", "truthy-bool", "truthy-iterable"]
+# Report on this integration only, not on the installed Home Assistant
+follow_imports = "silent"
+
+# Based on the configuration of Home Assistant Core
 [tool.ruff]
-target-version = "py313"
+target-version = "py314"
 line-length = 88
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "ASYNC"]
+select = ["A001", "ASYNC", "B", "BLE", "C", "D", "E", "F", "FLY", "FURB", "G", "I", "ICN001", "INP", "ISC", "LOG", "PERF", "PGH", "PIE", "PL", "PT", "PTH", "PYI", "RET", "RSE", "RUF", "SIM", "SLF", "SLOT", "T20", "TID", "TRY", "UP", "W"]
+ignore = [
+    "D203",    # Conflicts with D211
+    "D213",    # Conflicts with D212
+    "PLR0913", # Too many arguments
+    "PLR0917", # Too many positional arguments
+    "TRY003",  # Long exception messages
+]
+
+[tool.ruff.lint.flake8-pytest-style]
+fixture-parentheses = false
+mark-parentheses = false
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"voluptuous".msg = "use probatio instead"
+"__future__.annotations".msg = "not needed with Python 3.14+"
+
+[tool.ruff.lint.isort]
+combine-as-imports = true
+force-sort-within-sections = true
+known-first-party = ["homeassistant", "custom_components"]
+split-on-trailing-comma = false

@@ -1,0 +1,5 @@
+# Also installs the Home Assistant version that the tests run against
+pytest-homeassistant==2026.12.2
+pytest-cov==7.1.0
+mypy==2.5.0
+ruff==0.17.7
