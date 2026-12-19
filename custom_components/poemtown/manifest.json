@@ -1,12 +1,14 @@
 {
   "domain": "poemtown",
   "name": "Poem.town",
+  "categories": ["messaging_notifications.push_notifications"],
   "codeowners": ["@yayadrian"],
   "config_flow": true,
+  "connectivity": ["cloud"],
   "documentation": "https://github.com/yayadrian/HA-Poem-Town",
-  "integration_type": "service",
+  "integration_type": "device",
   "iot_class": "cloud_push",
   "issue_tracker": "https://github.com/yayadrian/HA-Poem-Town/issues",
   "requirements": [],
-  "version": "0.1.0"
+  "version": "0.2.0"
 }

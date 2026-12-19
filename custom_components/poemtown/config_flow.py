@@ -1,13 +1,13 @@
 """Config flow for the Poem.town integration."""
 
-from __future__ import annotations
-
-import logging
 from collections.abc import Mapping
-from typing import Any
+import logging
+from typing import Any, override
 
-import voluptuous as vol
+import probatio
+
 from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
+from homeassistant.const import CONF_TOKEN
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
     TextSelector,
@@ -21,29 +21,22 @@ from .api import (
     PoemTownError,
     PoemTownValidationError,
 )
-from .const import (
-    CONF_NAME,
-    CONF_SCREEN_ID,
-    CONF_TOKEN,
-    DEFAULT_NAME,
-    DOMAIN,
-)
+from .const import CONF_SCREEN_ID, DEFAULT_NAME, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
 
-STEP_USER_DATA_SCHEMA = vol.Schema(
+STEP_USER_DATA_SCHEMA = probatio.Schema(
     {
-        vol.Required(CONF_NAME, default=DEFAULT_NAME): TextSelector(),
-        vol.Required(CONF_TOKEN): TextSelector(
+        probatio.Required(probatio.Secret(CONF_TOKEN)): TextSelector(
             TextSelectorConfig(type=TextSelectorType.PASSWORD)
         ),
-        vol.Required(CONF_SCREEN_ID): TextSelector(),
+        probatio.Required(CONF_SCREEN_ID): TextSelector(),
     }
 )
 
-STEP_TOKEN_SCHEMA = vol.Schema(
+STEP_TOKEN_SCHEMA = probatio.Schema(
     {
-        vol.Required(CONF_TOKEN): TextSelector(
+        probatio.Required(probatio.Secret(CONF_TOKEN)): TextSelector(
             TextSelectorConfig(type=TextSelectorType.PASSWORD)
         ),
     }
@@ -55,6 +48,7 @@ class PoemTownConfigFlow(ConfigFlow, domain=DOMAIN):
 
     VERSION = 1
 
+    @override
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
@@ -77,9 +71,8 @@ class PoemTownConfigFlow(ConfigFlow, domain=DOMAIN):
                 )
                 if not errors:
                     return self.async_create_entry(
-                        title=user_input[CONF_NAME],
+                        title=f"{DEFAULT_NAME} {screen_id}",
                         data={
-                            CONF_NAME: user_input[CONF_NAME],
                             CONF_TOKEN: user_input[CONF_TOKEN],
                             CONF_SCREEN_ID: screen_id,
                         },
@@ -156,4 +149,7 @@ class PoemTownConfigFlow(ConfigFlow, domain=DOMAIN):
             return {"base": "invalid_screen_id"}
         except PoemTownError:
             return {"base": "cannot_connect"}
+        except Exception:
+            _LOGGER.exception("Unexpected exception")
+            return {"base": "unknown"}
         return {}

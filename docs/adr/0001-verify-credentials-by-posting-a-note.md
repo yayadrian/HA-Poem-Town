@@ -22,8 +22,10 @@ test credentials.
 
 Verify credentials by posting a short real note (e.g. "Connected to Home
 Assistant") to the clock during setup, reconfigure, and reauth. A `201` confirms
-the token and screen ID; `401` → `invalid_auth`, `422` → `invalid_screen_id`,
-other failures → `cannot_connect`.
+the token and screen ID; `401` → `invalid_auth` (the API also returns this when
+the token and screen ID don't belong to the same clock), `422` →
+`invalid_screen_id`, other API and connection failures → `cannot_connect`.
+Unexpected exceptions are logged and shown as `unknown`.
 
 ## Consequences
 

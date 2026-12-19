@@ -1,137 +1,213 @@
 """Tests for the Poem.town notify entity (behavior via the notify action)."""
 
-from __future__ import annotations
+import asyncio
+from http import HTTPStatus
+from typing import Any
 
 import aiohttp
 import pytest
-from aioresponses import aioresponses
+from pytest_homeassistant.common import MockConfigEntry
+from pytest_homeassistant.test_util.aiohttp import (
+    AiohttpClientMocker,
+    AiohttpClientMockResponse,
+)
+from yarl import URL
+
+from custom_components.poemtown.const import DOMAIN, MAX_NOTE_LENGTH, NOTES_ENDPOINT
 from homeassistant.components.notify import (
     ATTR_MESSAGE,
+    DOMAIN as NOTIFY_DOMAIN,
     SERVICE_SEND_MESSAGE,
 )
-from homeassistant.components.notify import (
-    DOMAIN as NOTIFY_DOMAIN,
-)
-from homeassistant.const import ATTR_ENTITY_ID
+from homeassistant.config_entries import SOURCE_REAUTH
+from homeassistant.const import ATTR_ENTITY_ID, CONF_NAME, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers import device_registry as dr
-from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 
-from custom_components.poemtown.const import (
-    CONF_NAME,
-    CONF_SCREEN_ID,
-    CONF_TOKEN,
-    DOMAIN,
-    MAX_NOTE_LENGTH,
-    NOTES_ENDPOINT,
-)
+from . import SCREEN_ID
 
-SCREEN_ID = "80AB412341234"
-TOKEN = "poem_testtoken"
-
-
-async def _init_integration(hass: HomeAssistant) -> MockConfigEntry:
-    """Set up the integration with one configured clock."""
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        unique_id=SCREEN_ID,
-        title="Living room clock",
-        data={
-            CONF_NAME: "Living room clock",
-            CONF_TOKEN: TOKEN,
-            CONF_SCREEN_ID: SCREEN_ID,
-        },
-    )
-    entry.add_to_hass(hass)
-    assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
-    return entry
-
-
-def _entity_id(hass: HomeAssistant) -> str:
-    entity_id = er.async_get(hass).async_get_entity_id(NOTIFY_DOMAIN, DOMAIN, SCREEN_ID)
-    assert entity_id is not None
-    return entity_id
+ENTITY_ID = "notify.poem_town_clock"
 
 
 async def _send(hass: HomeAssistant, message: str) -> None:
     await hass.services.async_call(
         NOTIFY_DOMAIN,
         SERVICE_SEND_MESSAGE,
-        {ATTR_ENTITY_ID: _entity_id(hass), ATTR_MESSAGE: message},
+        {ATTR_ENTITY_ID: ENTITY_ID, ATTR_MESSAGE: message},
         blocking=True,
     )
 
 
-async def test_send_message_posts_note(hass: HomeAssistant) -> None:
-    """Sending a message posts the note to the clock's screen."""
-    await _init_integration(hass)
-    with aioresponses() as mock:
-        mock.post(NOTES_ENDPOINT, status=201, payload={"id": "n1"})
-        await _send(hass, "hello clock")
-        assert ("POST", aiohttp.client.URL(NOTES_ENDPOINT)) in mock.requests
-
-
-async def test_send_message_too_long_raises(hass: HomeAssistant) -> None:
-    """A note over the limit raises an error before any network call."""
-    await _init_integration(hass)
-    with aioresponses() as mock:
-        with pytest.raises(HomeAssistantError):
-            await _send(hass, "x" * (MAX_NOTE_LENGTH + 1))
-        assert mock.requests == {}
-
-
-@pytest.mark.parametrize("message", ["", "   "])
-async def test_send_message_empty_raises(hass: HomeAssistant, message: str) -> None:
-    """An empty or blank message raises an error before any network call."""
-    await _init_integration(hass)
-    with aioresponses() as mock:
-        with pytest.raises(HomeAssistantError):
-            await _send(hass, message)
-        assert mock.requests == {}
-
-
-async def test_send_message_runtime_401_starts_reauth(
-    hass: HomeAssistant,
+@pytest.mark.parametrize(
+    "message",
+    [
+        pytest.param("hello clock", id="short"),
+        pytest.param("x" * MAX_NOTE_LENGTH, id="maximum-length"),
+    ],
+)
+@pytest.mark.usefixtures("init_integration")
+async def test_send_message_posts_note(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, message: str
 ) -> None:
-    """A 401 at runtime surfaces an error and starts a reauth flow."""
-    entry = await _init_integration(hass)
-    with aioresponses() as mock:
-        mock.post(NOTES_ENDPOINT, status=401, body="no")
-        with pytest.raises(HomeAssistantError):
-            await _send(hass, "hello clock")
+    """Sending a message posts the note and records when it was sent."""
+    aioclient_mock.post(NOTES_ENDPOINT, status=HTTPStatus.CREATED)
+    assert hass.states.get(ENTITY_ID).state == STATE_UNKNOWN
+
+    await _send(hass, message)
+
+    assert aioclient_mock.call_count == 1
+    assert aioclient_mock.mock_calls[0][2] == {"screenId": SCREEN_ID, "body": message}
+    assert hass.states.get(ENTITY_ID).state != STATE_UNKNOWN
+
+
+@pytest.mark.usefixtures("init_integration")
+async def test_simultaneous_messages_are_posted_in_order(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """A note is only posted once the note before it has been accepted."""
+    events: list[str] = []
+
+    async def slow_post(
+        method: str, url: URL, data: dict[str, str]
+    ) -> AiohttpClientMockResponse:
+        events.append(f"start {data['body']}")
+        for _ in range(10):
+            await asyncio.sleep(0)
+        events.append(f"end {data['body']}")
+        return AiohttpClientMockResponse(method, url, status=HTTPStatus.CREATED)
+
+    aioclient_mock.post(NOTES_ENDPOINT, side_effect=slow_post)
+    await asyncio.gather(_send(hass, "one"), _send(hass, "two"))
+
+    assert events == ["start one", "end one", "start two", "end two"]
+
+
+@pytest.mark.parametrize(
+    ("message", "error"),
+    [
+        pytest.param("", "The note must not be empty", id="empty"),
+        pytest.param("   ", "The note must not be empty", id="blank"),
+        pytest.param(
+            "x" * (MAX_NOTE_LENGTH + 1),
+            "The note is 141 characters long, but the maximum is 140",
+            id="too-long",
+        ),
+    ],
+)
+@pytest.mark.usefixtures("init_integration")
+async def test_send_invalid_message_raises(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    message: str,
+    error: str,
+) -> None:
+    """Blank and overlong messages are a user error; nothing is posted."""
+    with pytest.raises(ServiceValidationError) as err:
+        await _send(hass, message)
+    assert str(err.value) == error
+    assert aioclient_mock.call_count == 0
+
+
+@pytest.mark.parametrize(
+    ("response", "error", "reauth_flows"),
+    [
+        pytest.param(
+            {"status": HTTPStatus.UNAUTHORIZED},
+            (
+                "Poem.town rejected the API token for this clock. "
+                "Enter a new token on the Poem.town integration page"
+            ),
+            1,
+            id="unauthorized",
+        ),
+        pytest.param(
+            {"status": HTTPStatus.UNPROCESSABLE_ENTITY},
+            (
+                "Poem.town did not accept the content of the note. "
+                "Enable debug logging to see the reason"
+            ),
+            0,
+            id="rejected",
+        ),
+        pytest.param(
+            {"status": HTTPStatus.TOO_MANY_REQUESTS},
+            "Poem.town is receiving too many requests. Try again later",
+            0,
+            id="rate-limited",
+        ),
+        pytest.param(
+            {"status": HTTPStatus.INTERNAL_SERVER_ERROR},
+            (
+                "Poem.town returned an unexpected response and did not post the note. "
+                "Try again later, or enable debug logging to see the response"
+            ),
+            0,
+            id="server-error",
+        ),
+        pytest.param(
+            {"exc": aiohttp.ClientConnectionError()},
+            (
+                "Could not get a valid response from Poem.town. Check your network, "
+                "and whether the note was posted before you try again. "
+                "Enable debug logging to see the reason"
+            ),
+            0,
+            id="unreachable",
+        ),
+    ],
+)
+async def test_send_message_failure_raises(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    init_integration: MockConfigEntry,
+    response: dict[str, Any],
+    error: str,
+    reauth_flows: int,
+) -> None:
+    """Failures raise a translated error; only a 401 starts a reauth flow."""
+    aioclient_mock.post(NOTES_ENDPOINT, **response)
+    with pytest.raises(HomeAssistantError) as err:
+        await _send(hass, "hello clock")
     await hass.async_block_till_done()
 
-    flows = [
-        flow
-        for flow in hass.config_entries.flow.async_progress()
-        if flow["context"].get("source") == "reauth"
-        and flow["context"].get("entry_id") == entry.entry_id
-    ]
-    assert len(flows) == 1
-
-
-async def test_send_message_rate_limited_raises(hass: HomeAssistant) -> None:
-    """A 429 at runtime surfaces a clear error."""
-    await _init_integration(hass)
-    with aioresponses() as mock:
-        mock.post(NOTES_ENDPOINT, status=429, body="slow down")
-        with pytest.raises(HomeAssistantError):
-            await _send(hass, "hello clock")
+    assert str(err.value) == error
+    assert hass.states.get(ENTITY_ID).state == STATE_UNKNOWN
+    flows = list(init_integration.async_get_active_flows(hass, {SOURCE_REAUTH}))
+    assert len(flows) == reauth_flows
 
 
 async def test_notify_entity_linked_to_clock_device(
     hass: HomeAssistant,
+    device_registry: dr.DeviceRegistry,
+    entity_registry: er.EntityRegistry,
+    init_integration: MockConfigEntry,
 ) -> None:
     """The notify entity is attached to a Poem.town device for the clock."""
-    await _init_integration(hass)
+    entity = entity_registry.async_get(ENTITY_ID)
+    assert entity.unique_id == SCREEN_ID
 
-    entity_entry = er.async_get(hass).async_get(_entity_id(hass))
-    assert entity_entry.device_id is not None
-
-    device = dr.async_get(hass).async_get(entity_entry.device_id)
-    assert device is not None
-    assert (DOMAIN, SCREEN_ID) in device.identifiers
+    device = device_registry.async_get(entity.device_id)
+    assert device.identifiers == {(DOMAIN, SCREEN_ID)}
     assert device.manufacturer == "Poem.town"
+    assert device.name == "Poem.town clock"
+
+
+async def test_entry_from_0_1_0_keeps_its_name(
+    hass: HomeAssistant,
+    device_registry: dr.DeviceRegistry,
+    mock_config_entry: MockConfigEntry,
+) -> None:
+    """The name that version 0.1.0 asked for is still used for the device."""
+    mock_config_entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(
+        mock_config_entry,
+        data={**mock_config_entry.data, CONF_NAME: "Living room clock"},
+    )
+    assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
+
+    devices = dr.async_entries_for_config_entry(
+        device_registry, mock_config_entry.entry_id
+    )
+    assert [device.name for device in devices] == ["Living room clock"]
+    assert hass.states.get("notify.living_room_clock") is not None

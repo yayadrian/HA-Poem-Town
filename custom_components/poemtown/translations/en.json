@@ -3,22 +3,24 @@
     "step": {
       "user": {
         "title": "Connect a Poem.town clock",
-        "description": "Find your clock's API token under Dashboard → your clock → Web API on poem.town. A short confirmation note is posted to the clock to verify the token.",
+        "description": "On poem.town, open the Dashboard, choose your clock and select Settings. That page shows the screen ID, and the API token in the Web API section. Generate a token there if the clock has none. A short confirmation note is posted to the clock to verify the token.",
         "data": {
-          "name": "Name",
           "token": "API token",
           "screen_id": "Screen ID"
         },
         "data_description": {
-          "token": "The per-clock Bearer token (starts with poem_).",
-          "screen_id": "The screen ID of your clock (e.g. 80AB412341234)."
+          "token": "The API token of this clock. It starts with poem_.",
+          "screen_id": "The full screen ID at the top of your clock's settings page, for example 80AB412341234. This is not the four-character code of the clock."
         }
       },
       "reauth_confirm": {
         "title": "Update Poem.town API token",
-        "description": "The API token for this clock was rejected. Enter a new token from Dashboard → your clock → Web API. A short confirmation note is posted to verify it.",
+        "description": "The API token for this clock was rejected. Enter a new token from the Web API section of your clock's settings on poem.town. A short confirmation note is posted to verify it.",
         "data": {
           "token": "API token"
+        },
+        "data_description": {
+          "token": "The API token of this clock. It starts with poem_."
         }
       },
       "reconfigure": {
@@ -26,18 +28,43 @@
         "description": "Enter a new API token for this clock. A short confirmation note is posted to verify it.",
         "data": {
           "token": "API token"
+        },
+        "data_description": {
+          "token": "The API token of this clock. It starts with poem_."
         }
       }
     },
     "error": {
       "cannot_connect": "Failed to connect to Poem.town. Check your network and try again.",
-      "invalid_auth": "Invalid API token for this clock.",
-      "invalid_screen_id": "The screen ID is invalid or was rejected by Poem.town."
+      "invalid_auth": "Poem.town rejected these credentials. Check that the API token is valid and belongs to the clock with this screen ID.",
+      "invalid_screen_id": "The screen ID is invalid or was rejected by Poem.town.",
+      "unknown": "Unexpected error"
     },
     "abort": {
-      "already_configured": "This clock is already configured.",
-      "reauth_successful": "The API token was updated successfully.",
-      "reconfigure_successful": "The API token was updated successfully."
+      "already_configured": "This clock is already configured."
+    }
+  },
+  "exceptions": {
+    "cannot_connect": {
+      "message": "Could not get a valid response from Poem.town. Check your network, and whether the note was posted before you try again. Enable debug logging to see the reason."
+    },
+    "invalid_auth": {
+      "message": "Poem.town rejected the API token for this clock. Enter a new token on the Poem.town integration page."
+    },
+    "note_empty": {
+      "message": "The note must not be empty."
+    },
+    "note_rejected": {
+      "message": "Poem.town did not accept the content of the note. Enable debug logging to see the reason."
+    },
+    "note_too_long": {
+      "message": "The note is {length} characters long, but the maximum is {max_length}."
+    },
+    "post_failed": {
+      "message": "Poem.town returned an unexpected response and did not post the note. Try again later, or enable debug logging to see the response."
+    },
+    "rate_limited": {
+      "message": "Poem.town is receiving too many requests. Try again later."
     }
   }
 }
