@@ -47,6 +47,7 @@ jobs:
         with:
           python-version: "3.14"
       - name: Install the version from hacs.json
-        run: pip install "pytest-homeassistant==$(jq -r .homeassistant hacs.json)"
+        # habluetooth 10 removed a function that pytest-homeassistant patches
+        run: pip install "pytest-homeassistant==$(jq -r .homeassistant hacs.json)" "habluetooth<10"
       - name: Pytest
         run: pytest
