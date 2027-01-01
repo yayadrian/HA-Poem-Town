@@ -1,7 +1,7 @@
 # Also installs the Home Assistant version that the tests run against
 pytest-homeassistant==2026.12.2
 # Version 10 removed a function that pytest-homeassistant patches
-habluetooth<10
+habluetooth<11
 pytest-cov==7.1.0
 mypy==2.5.0
 ruff==0.17.7
